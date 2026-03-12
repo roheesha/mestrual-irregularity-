@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
+import { API_BASE_URL } from "../config";
 
 const Reports = () => {
     const [reports, setReports] = useState([]);
@@ -11,7 +12,7 @@ const Reports = () => {
                 const token = localStorage.getItem("access");
 
                 const res = await axios.get(
-                    "http://127.0.0.1:8000/api/reports/",
+                    `${API_BASE_URL}/reports/`,
                     {
                         headers: {
                             Authorization: `Bearer ${token}`,
@@ -34,7 +35,8 @@ const Reports = () => {
     const getCycleStatus = (avg, variation) => {
         if (avg === null || avg === undefined) return null;
         const inRange = avg >= 21 && avg <= 35;
-        const stable = (variation ?? 999) <= 2;
+        // Updated threshold to 7 days for clinical regularity
+        const stable = (variation ?? 999) <= 7;
         return inRange && stable ? "Regular Cycle" : "Irregular Cycle";
     };
 

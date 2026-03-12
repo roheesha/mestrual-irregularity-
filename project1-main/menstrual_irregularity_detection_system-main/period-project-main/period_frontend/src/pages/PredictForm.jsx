@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
 import api from "../api";
 import { useNavigate } from "react-router-dom";
+import { API_BASE_URL } from "../config";
 
-const API_BASE = "http://127.0.0.1:8000/api"; // keep in sync with other files
+const API_BASE = API_BASE_URL; // keep in sync with other files
 
 function PredictForm() {
   const navigate = useNavigate();
@@ -25,7 +26,7 @@ function PredictForm() {
       localStorage.getItem("token");
     if (!token) return;
 
-    fetch(`${API_BASE}/cycles/`, {
+    fetch(`${API_BASE}/cycles/?include_history=true`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((r) => r.json())
@@ -79,10 +80,16 @@ function PredictForm() {
       navigate("/results", { state: { result: res.data, inputData: payload } });
     } catch (err) {
       console.error(err);
-      if (err.response && err.response.data && err.response.data.error) setError(err.response.data.error);
-      else if (err.response) setError(JSON.stringify(err.response.data));
-      else setError(err.message || "Prediction failed.");
-    } finally { setLoading(false); }
+      if (err.response?.data?.error) {
+        setError(err.response.data.error);
+      } else if (err.response?.data) {
+        setError(JSON.stringify(err.response.data));
+      } else {
+        setError(err.message || "Prediction failed.");
+      }
+    } finally { 
+      setLoading(false); 
+    }
   };
 
   return (

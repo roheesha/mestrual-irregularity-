@@ -1,12 +1,9 @@
 import React, { useMemo, useState, useEffect } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
+import { API_BASE_URL } from "../config";
 
-// ✅ Option A: keep hardcoded for now
-const API_BASE = "http://127.0.0.1:8000/api";
-
-// ✅ Option B (recommended later): use env
-// const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000/api";
+const API_BASE = API_BASE_URL;
 
 function AddCycleHistory() {
     const navigate = useNavigate();

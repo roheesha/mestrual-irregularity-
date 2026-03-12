@@ -1,10 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { API_BASE_URL } from "../config";
 import Chatbot from "../components/Chatbot";
 
 // base url constant is defined in multiple places; replicate here for simplicity
-const API_BASE = "http://127.0.0.1:8000/api";
+const API_BASE = API_BASE_URL;
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -19,7 +20,7 @@ const Dashboard = () => {
       localStorage.getItem("token");
     if (!token) return;
 
-    fetch(`${API_BASE}/cycles/`, {
+    fetch(`${API_BASE}/cycles/?include_history=true`, {
       headers: { Authorization: `Bearer ${token}` },
     })
       .then((r) => r.json())

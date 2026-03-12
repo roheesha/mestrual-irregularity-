@@ -76,5 +76,22 @@ If configured with file backend, emails are saved to: `./tracker/logs/emails/`
 2. Call `/api/dev-verify/` endpoint
 3. Login immediately
 
+## Cross-Device Testing (Phone/Tablet)
+
+If you want to verify emails on a different device than your PC:
+1. Find your PC's local IP address (e.g., run `ipconfig` in CMD).
+2. Update `FRONTEND_URL` in `backend_project/settings.py` with your IP: `http://192.168.1.109:3000`.
+3. Update `API_BASE_URL` in `period_frontend/src/config.js` with your IP: `http://192.168.1.109:8000/api`.
+4. **CRITICAL:** Restart the Django server using this exact command to allow phone access:
+   ```bash
+   python manage.py runserver 0.0.0.0:8000
+   ```
+5. Restart the React dev server (`npm start`).
+6. Sign up again. The app and the verification link will now work on your phone!
+
+**Troubleshooting:**
+- If it still doesn't load on your phone, ensure your phone and PC are on the **same Wi-Fi**.
+- You might need to temporarily disable your PC's **Firewall** or allow port 8000 and 3000.
+
 
 

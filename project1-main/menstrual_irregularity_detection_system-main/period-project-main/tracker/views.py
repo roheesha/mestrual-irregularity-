@@ -1,21 +1,21 @@
 # tracker/views.py
-import numpy as np
-from django.db import transaction
-from django.conf import settings
+import numpy as np  # type: ignore
+from django.db import transaction  # type: ignore
+from django.conf import settings  # type: ignore
 
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework import status, generics
-from rest_framework.permissions import AllowAny, IsAuthenticated
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.views import APIView  # type: ignore
+from rest_framework.response import Response  # type: ignore
+from rest_framework import status, generics  # type: ignore
+from rest_framework.permissions import AllowAny, IsAuthenticated  # type: ignore
+from rest_framework.exceptions import PermissionDenied  # type: ignore
 
-from django.core.mail import send_mail
-from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode
-from django.utils.encoding import force_bytes, force_str
-from django.contrib.auth.tokens import default_token_generator
-from django.contrib.auth.models import User
-from .models import Cycle, PendingUser
-from .serializers import (
+from django.core.mail import send_mail  # type: ignore
+from django.utils.http import urlsafe_base64_encode, urlsafe_base64_decode  # type: ignore
+from django.utils.encoding import force_bytes, force_str  # type: ignore
+from django.contrib.auth.tokens import default_token_generator  # type: ignore
+from django.contrib.auth.models import User  # type: ignore
+from .models import Cycle, PendingUser  # type: ignore
+from .serializers import (  # type: ignore
     CyclePredictionInputSerializer,
     SignupSerializer,
     SaveCycleSerializer,
@@ -23,10 +23,10 @@ from .serializers import (
     SymptomSerializer,
     CycleReportSerializer,
 )
-from .ml_utils import predict_both
+from .ml_utils import predict_both  # type: ignore
 import secrets
 from datetime import timedelta
-from django.utils import timezone
+from django.utils import timezone  # type: ignore
 
 
 # ======================================================
@@ -51,7 +51,7 @@ class CyclePredictionView(APIView):
         if request.user and request.user.is_authenticated:
             first_cycle = Cycle.objects.filter(user=request.user).order_by("created_at").first()
             if first_cycle:
-                from django.utils import timezone
+                from django.utils import timezone  # type: ignore
                 from datetime import date
                 delta = timezone.now().date() - first_cycle.created_at.date()
                 # Simple month calculation
@@ -75,7 +75,7 @@ class CyclePredictionView(APIView):
                     .order_by("-created_at")[:n]
                 )
 
-                cycle_lengths_from_db = [int(c.avg_cycle_length) for c in cycles][::-1]
+                cycle_lengths_from_db = list(reversed([int(c.avg_cycle_length) for c in cycles]))
 
                 if len(cycle_lengths_from_db) < 2:
                     return Response(
@@ -126,7 +126,7 @@ class CyclePredictionView(APIView):
         cvc = round(np.std(cycle_lengths) / avg_cycle, 2)
 
         # Cycle status (rule-based)
-        if 21 <= avg_cycle <= 35 and variation <= 2:
+        if 21 <= avg_cycle <= 35 and variation <= 7:
             cycle_status = "Regular Cycle"
         else:
             cycle_status = "Irregular Cycle"
@@ -322,7 +322,21 @@ class UserCyclesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        cycles = Cycle.objects.filter(user=request.user).order_by("-created_at")
+        from django.db.models import Q # type: ignore
+        include_history = request.query_params.get('include_history', 'false').lower() == 'true'
+        
+        # Base queryset
+        cycles = Cycle.objects.filter(user=request.user)
+        
+        # If not including history, exclude history entries (those without predictions)
+        if not include_history:
+            cycles = cycles.exclude(
+                Q(irregularity_prediction__isnull=True) & 
+                Q(irregularity_probability__isnull=True) & 
+                Q(age__isnull=True)
+            )
+            
+        cycles = cycles.order_by("-created_at")
         serializer = CycleListSerializer(cycles, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -334,7 +348,16 @@ class ReportsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        cycles = Cycle.objects.filter(user=request.user).order_by("-created_at")
+        from django.db.models import Q # type: ignore
+        # Only return cycles that have actual prediction data (not just history entries)
+        cycles = Cycle.objects.filter(
+            user=request.user
+        ).exclude(
+            Q(irregularity_prediction__isnull=True) & 
+            Q(irregularity_probability__isnull=True) & 
+            Q(age__isnull=True)
+        ).order_by("-created_at")
+        
         serializer = CycleReportSerializer(cycles, many=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -373,7 +396,7 @@ class SignupView(APIView):
         password = request.data.get('password')  # Get raw password to hash it
         
         # Hash the password using Django's make_password
-        from django.contrib.auth.hashers import make_password
+        from django.contrib.auth.hashers import make_password  # type: ignore
         hashed_password = make_password(password)
         
         # Generate verification token (random, unique)
@@ -381,34 +404,53 @@ class SignupView(APIView):
         expires_at = timezone.now() + timedelta(hours=24)
         
         # --------------------------------------------------
-        # Clean up any existing pending signup for this email
-        # (In case user tries to sign up twice)
+        # Clean up any existing pending signup for this email OR username
+        # (Allows user to retry if they didn't get the email)
         # --------------------------------------------------
-        PendingUser.objects.filter(email=email).delete()
+        from django.db.models import Q # type: ignore
+        existing_deleted = PendingUser.objects.filter(Q(email=email) | Q(username=username)).delete()
+        if existing_deleted[0] > 0:
+            print(f"DEBUG: Deleted {existing_deleted[0]} existing pending user(s) for {username}/{email}")
         
         # --------------------------------------------------
         # Create PendingUser (temporary, unverified storage)
         # --------------------------------------------------
-        pending_user = PendingUser.objects.create(
-            username=username,
-            email=email,
-            password=hashed_password,
-            verification_token=verification_token,
-            expires_at=expires_at,
-        )
+        try:
+            pending_user = PendingUser.objects.create(
+                username=username,
+                email=email,
+                password=hashed_password,
+                verification_token=verification_token,
+                expires_at=expires_at,
+            )
+        except Exception as e:
+            print(f"ERROR: Failed to create PendingUser: {str(e)}")
+            return Response(
+                {"error": "This username or email is already in use by a verified user."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         # --------------------------------------------------
         # Build verification URL and send email
         # --------------------------------------------------
-        verification_url = f"http://localhost:3001/verify-email/{verification_token}"
-        
-        send_mail(
-            subject="Verify Your YourFlow Account",
-            message=f"Hi {username},\n\nPlease click the link below to verify your email address and complete your signup:\n\n{verification_url}\n\nThis link expires in 24 hours.\n\nThank you!",
-            from_email="noreply@yourflow.com",
-            recipient_list=[email],
-            fail_silently=False,
-        )
+        from django.conf import settings # type: ignore
+        frontend_base = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
+        verification_url = f"{frontend_base}/verify-email/{verification_token}"
+
+        try:
+            send_mail(
+                subject="Verify Your YourFlow Account",
+                message=f"Hi {username},\n\nPlease click the link below to verify your email address and complete your signup:\n\n{verification_url}\n\nThis link expires in 24 hours.\n\nThank you!",
+                from_email="noreply@yourflow.com",
+                recipient_list=[email],
+                fail_silently=False,
+            )
+        except Exception as e:
+            print(f"ERROR: Failed to send verification email: {str(e)}")
+            return Response(
+                {"error": "Failed to send verification email. Please check your SMTP settings or try again later."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
 
         return Response(
             {
@@ -431,9 +473,34 @@ class VerifyEmailView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, token):
+        # 🟢 Clean the token
+        clean_token = token.strip().rstrip('/')
+        
+        # 📝 LOGGING TO FILE (since console is hard to read)
+        with open("verification_log.txt", "a") as f:
+            f.write(f"\n[{timezone.now()}] Request for token: {clean_token}\n")
+
         try:
-            # Find PendingUser with matching token
-            pending_user = PendingUser.objects.get(verification_token=token)
+            pending_user = PendingUser.objects.filter(verification_token=clean_token).first()
+            
+            if not pending_user:
+                # 🔍 DIAGNOSTIC: Check if any pending users exist at all
+                total_pending = PendingUser.objects.count()
+                print(f"DEBUG: No pending user found for token. Total pending in DB: {total_pending}")
+                
+                # Check for "close" matches (case-sensitivity or truncation issues)
+                similar = PendingUser.objects.filter(verification_token__startswith=clean_token[:10]).first()
+                if similar:
+                    print(f"DEBUG: Found a similar token for user {similar.username}")
+
+                return Response(
+                    {
+                        "error": "Invalid verification link.",
+                        "details": "This link may be old or was already used. If you just signed up again, please use the most recent email.",
+                        "debug_token_received": clean_token if settings.DEBUG else None
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             
             # Check if token has expired
             if pending_user.expires_at < timezone.now():
@@ -444,13 +511,16 @@ class VerifyEmailView(APIView):
                 )
             
             # Token is valid - CREATE the actual User account
-            # Use create() not create_user() because password is already hashed
+            # Check if user already exists (shouldn't happen with our delete-on-signup logic)
+            if User.objects.filter(username=pending_user.username).exists():
+                 User.objects.filter(username=pending_user.username).delete()
+
             user = User.objects.create(
                 username=pending_user.username,
                 email=pending_user.email,
-                password=pending_user.password,  # Already hashed from SignupView
+                password=pending_user.password,
             )
-            user.is_active = True  # Activate immediately upon verification
+            user.is_active = True
             user.save()
             
             # Delete the PendingUser (cleanup)
@@ -464,16 +534,11 @@ class VerifyEmailView(APIView):
                 status=status.HTTP_200_OK,
             )
         
-        except PendingUser.DoesNotExist:
-            return Response(
-                {"error": "Invalid verification link or account already verified."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
         except Exception as e:
-            # Log error but don't expose details
+            print(f"ERROR during verification: {str(e)}")
             return Response(
-                {"error": f"Verification failed: {str(e)}"},
-                status=status.HTTP_400_BAD_REQUEST,
+                {"error": f"Internal verification error: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
 
@@ -514,7 +579,7 @@ class DevQuickVerifyView(APIView):
                 pending_user = PendingUser.objects.get(email=email)
                 
                 # Create actual User from PendingUser
-                from django.contrib.auth.hashers import make_password
+                from django.contrib.auth.hashers import make_password  # type: ignore
                 user = User.objects.create_user(
                     username=pending_user.username,
                     email=pending_user.email,

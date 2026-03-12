@@ -1,6 +1,7 @@
 import axios from "axios";
+import { API_BASE_URL } from "../config";
 
-const API = "http://localhost:8000/api";
+const API = API_BASE_URL;
 
 // ⭐ Save Cycle Data (Prediction + Input)
 export const saveCycleData = async (data, token) => {

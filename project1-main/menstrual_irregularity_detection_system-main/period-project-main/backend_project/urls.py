@@ -1,9 +1,9 @@
 # backend_project/urls.py
 
-from django.contrib import admin
-from django.urls import path, include
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-# from backend_project.chatbot import views  # Disabled temporarily
+from django.contrib import admin # type: ignore
+from django.urls import path, include # type: ignore
+from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView # type: ignore
+from backend_project.chatbot import views # type: ignore
 
 urlpatterns = [
     # =========================
@@ -25,5 +25,5 @@ urlpatterns = [
     # =========================
     # Chatbot API
     # =========================
-    # path("api/chatbot_response/", views.chatbot_response, name="chatbot_response"),
+    path("api/chatbot_response/", views.chatbot_response, name="chatbot_response"),
 ]

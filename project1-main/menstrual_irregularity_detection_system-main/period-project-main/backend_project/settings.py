@@ -14,7 +14,13 @@ SECRET_KEY = "django-insecure-e+7kcvtg0eh%lfv#m***&==j$7=wyegw#tr6&!$))ou9&x1cwr
 
 DEBUG = True
 
-ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+ALLOWED_HOSTS = ["*"]  # Relaxed for local network testing
+
+# --------------------------------------------------
+# FRONTEND CONFIGURATION
+# --------------------------------------------------
+# Update this to your PC's IP to test on other devices
+FRONTEND_URL = "http://localhost:3000"
 
 
 # --------------------------------------------------

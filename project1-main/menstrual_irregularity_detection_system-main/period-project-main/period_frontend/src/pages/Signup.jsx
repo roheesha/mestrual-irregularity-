@@ -79,7 +79,7 @@ const Signup = () => {
 
     setLoading(true);
 
-    const success = await signup(
+    const result = await signup(
       formData.username,
       formData.email,
       formData.password
@@ -87,8 +87,8 @@ const Signup = () => {
 
     setLoading(false);
 
-    if (!success) {
-      setError("Unable to create account. Try a different username or email. Make sure email is valid and not already registered.");
+    if (!result.success) {
+      setError(result.message || "Unable to create account. Please try a different username or email.");
       return;
     }
 

@@ -1,6 +1,6 @@
-from rest_framework import serializers
-from django.contrib.auth.models import User
-from .models import Cycle, Symptom
+from rest_framework import serializers  # type: ignore
+from django.contrib.auth.models import User  # type: ignore
+from .models import Cycle, Symptom  # type: ignore
 
 
 # ======================================================
@@ -52,8 +52,8 @@ class SignupSerializer(serializers.ModelSerializer):
         2. Check if domain has valid MX records (exists)
         3. Check if email is already registered
         """
-        import dns.resolver
-        from django.core.exceptions import ValidationError
+        import dns.resolver  # type: ignore
+        from django.core.exceptions import ValidationError  # type: ignore
         
         # 1. Check if email already exists
         if User.objects.filter(email=value).exists():
@@ -63,19 +63,17 @@ class SignupSerializer(serializers.ModelSerializer):
         if "@" not in value or "." not in value.split("@")[1]:
             raise serializers.ValidationError("Invalid email format.")
         
-        # 3. Check domain MX records (ensure domain exists)
+        # 3. Check domain (Lighter check - just format first)
+        # We skip mandatory MX lookup as it can fail in offline/restricted environments
+        # and cause signup to fail unexpectedly.
         try:
             domain = value.split("@")[1]
-            # Try to verify if the domain has MX records
-            mx_records = dns.resolver.resolve(domain, 'MX')
-            if not mx_records:
-                raise serializers.ValidationError("Email domain does not have valid mail records.")
-        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
-            # Domain doesn't exist or has no MX records
-            raise serializers.ValidationError("Email domain does not exist or is not valid.")
-        except Exception as e:
-            # For cases where DNS lookup fails (offline environments), allow it
-            # but you can change this to reject in production
+            print(f"DEBUG: Validating domain format for: {domain}")
+            # we keep the resolver import for logging but don't raise error
+            import dns.resolver # type: ignore
+            # Optional: just log it
+            # dns.resolver.resolve(domain, 'MX') 
+        except Exception:
             pass
         
         return value
@@ -153,12 +151,22 @@ class CycleListSerializer(serializers.ModelSerializer):
         fields = ("id", "label", "created_date")
 
     def get_label(self, obj):
-        # Get total number of cycles for this user (to calculate sequential number)
-        total_cycles = Cycle.objects.filter(user=obj.user).count()
-        # Get the position of this cycle (counting from newest to oldest)
-        newer_cycles = Cycle.objects.filter(user=obj.user, created_at__gt=obj.created_at).count()
-        cycle_number = total_cycles - newer_cycles
-        return f"Cycle #{cycle_number} – {obj.created_at.date()}"
+        # Determine if this cycle has full prediction data or is just a history entry
+        if obj.irregularity_prediction is not None or obj.irregularity_probability is not None or obj.age is not None:
+            # It's a predicted cycle. Let's find its cycle number.
+            # Count only full predicted cycles that came before or at the same time as this one.
+            from django.db.models import Q # type: ignore
+            total_predicted_before_me = Cycle.objects.filter(
+                user=obj.user, 
+                created_at__lte=obj.created_at
+            ).exclude(
+                Q(irregularity_prediction__isnull=True) & 
+                Q(irregularity_probability__isnull=True) & 
+                Q(age__isnull=True)
+            ).count()
+            return f"Cycle {total_predicted_before_me} – {obj.created_at.date()}"
+        else:
+            return f"History ({obj.avg_cycle_length}d) – {obj.created_at.date()}"
 
     def get_created_date(self, obj):
         return obj.created_at.date()
@@ -188,7 +196,7 @@ class SymptomReportSerializer(serializers.ModelSerializer):
 # ======================================================
 class CycleReportSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source="user.username", read_only=True)
-    symptoms = SymptomReportSerializer(many=True, read_only=True)
+    symptoms = SymptomReportSerializer(many=True, read_only=True)  # type: ignore
 
     class Meta:
         model = Cycle

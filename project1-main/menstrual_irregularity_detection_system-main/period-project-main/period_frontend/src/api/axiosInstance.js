@@ -1,8 +1,9 @@
 import axios from "axios";
+import { API_BASE_URL } from "../config";
 
 // Create a single Axios instance
 const axiosInstance = axios.create({
-  baseURL: "http://127.0.0.1:8000/api/", // Django backend base URL
+  baseURL: API_BASE_URL, // Django backend base URL
   headers: {
     "Content-Type": "application/json",
   },

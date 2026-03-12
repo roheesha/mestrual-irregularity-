@@ -1,11 +1,28 @@
-import numpy as np
-import joblib
+import numpy as np  # type: ignore
+import time
+import logging
+
+logger = logging.getLogger(__name__)
+
+try:
+    import joblib  # type: ignore
+except ImportError:
+    joblib = None  # type: ignore
+
 from pathlib import Path
-from django.conf import settings
+
+try:
+    from django.conf import settings  # type: ignore
+except ImportError:
+    # Fallback settings for non-Django environment
+    class _Settings:
+        BASE_DIR = Path(__file__).resolve().parents[2]
+    settings = _Settings()
+
 
 # ---------- Safe TensorFlow import ----------
 try:
-    from tensorflow.keras.models import load_model
+    from tensorflow.keras.models import load_model  # type: ignore
 except Exception as e:
     load_model = None
     print("⚠ TensorFlow not available:", e)
@@ -41,28 +58,44 @@ def load_models_once():
     if _rf_model is not None:
         return
 
-    _check_file(RF_MODEL_PATH)
-    _check_file(SCALER_PATH)
-    _check_file(LIFE_STAGE_ENCODER_PATH)
-    _check_file(TS_SCALER_PATH)
+    start_time = time.time()
+    logger.info("🚀 Loading AI models...")
 
-    if load_model:
-        _check_file(LSTM_MODEL_PATH)
+    try:
+        _check_file(RF_MODEL_PATH)
+        _check_file(SCALER_PATH)
+        _check_file(LIFE_STAGE_ENCODER_PATH)
+        _check_file(TS_SCALER_PATH)
 
-    _rf_model = joblib.load(RF_MODEL_PATH)
-    _scaler = joblib.load(SCALER_PATH)
-    _life_stage_encoder = joblib.load(LIFE_STAGE_ENCODER_PATH)
-    _ts_scaler = joblib.load(TS_SCALER_PATH)
+        if joblib is None:
+            raise ImportError("joblib is required to load model files but is not installed.")
 
-    if load_model:
-        _lstm_model = load_model(LSTM_MODEL_PATH, compile=False)
-    else:
-        _lstm_model = None
+        _rf_model = joblib.load(RF_MODEL_PATH)
+        _scaler = joblib.load(SCALER_PATH)
+        _life_stage_encoder = joblib.load(LIFE_STAGE_ENCODER_PATH)
+        _ts_scaler = joblib.load(TS_SCALER_PATH)
+
+        if load_model:
+            _check_file(LSTM_MODEL_PATH)
+            _lstm_model = load_model(LSTM_MODEL_PATH, compile=False)
+        else:
+            _lstm_model = None  # TensorFlow not available
+            logger.warning("⚠ TensorFlow (load_model) not available - LSTM fallback active.")
+
+        end_time = time.time()
+        logger.info(f"✅ AI models loaded successfully in {end_time - start_time:.2f}s")
+    except Exception as e:
+        logger.error(f"❌ Error loading AI models: {e}")
+        # Ensure we don't try again immediately if it failed fatally
+        _rf_model = False 
+
 
 
 # ---------- FEATURE VECTOR ----------
 def build_feature_vector(data: dict):
     load_models_once()
+    assert _life_stage_encoder is not None
+    assert _scaler is not None
 
     try:
         life_stage_clean = str(data["life_stage"]).strip().lower()
@@ -85,6 +118,8 @@ def build_feature_vector(data: dict):
         int(data["pattern_disruption_score"]),
     ]
 
+    if np is None:
+        raise ImportError("numpy is required for feature vector creation but is not installed.")
     X = np.array(values, dtype=float).reshape(1, -1)
     return _scaler.transform(X)
 
@@ -99,8 +134,8 @@ def predict_irregularity(data: dict) -> dict:
     # ✅ PRIMARY RULE: Cycle timing is the DEFINITIVE factor
     # Menstrual health is primarily determined by cycle regularity, not symptoms
     # 21-35 days = REGULAR (medical standard)
-    # Variation ≤3 days = STABLE (low disruption)
-    if 21 <= avg_cycle <= 35 and variation <= 3:
+    # Variation ≤7 days = STABLE (matches updated backend rules)
+    if 21 <= avg_cycle <= 35 and variation <= 7:
         # Cycle objectively regular → ALWAYS "Regular" 
         # regardless of model output or symptoms
         return {
@@ -111,6 +146,7 @@ def predict_irregularity(data: dict) -> dict:
 
     # ✅ SECONDARY RULE: Model-based prediction for OUT-OF-RANGE cycles
     X = build_feature_vector(data)
+    assert _rf_model is not None
     prob = float(_rf_model.predict_proba(X)[0][1])
 
     # Threshold for irregular cycles
@@ -121,28 +157,43 @@ def predict_irregularity(data: dict) -> dict:
 
     return {
         "prediction_status": label,
-        "chance_of_irregularity": round(prob, 4),
-        "confidence": round(winning_conf, 4),
+        "chance_of_irregularity": float(round(prob, 4)),  # type: ignore
+        "confidence": float(round(winning_conf, 4)),  # type: ignore
     }
 
 
 # ---------- LSTM NEXT CYCLE ----------
-def predict_next_cycle_length(avg_cycle_length: float):
+def predict_next_cycle_length(avg_cycle_length: float, cycle_history: list = None):
     load_models_once()
 
-    # Fallback to average length if AI model is not available (e.g. missing TensorFlow)
+    avg_cycle_length = float(avg_cycle_length)
+    history = cycle_history if cycle_history is not None else []
+
+    # Use actual history if provided, otherwise fallback to a steady sequence around the average
+    if len(history) >= 2:
+        # Take the most recent 5 cycles, or pad if fewer
+        last_5 = (history[-5:] if len(history) >= 5 
+                  else [avg_cycle_length] * (5 - len(history)) + history)
+        seq = np.array(last_5).reshape(-1, 1)
+    else:
+        seq = np.array([
+            avg_cycle_length,
+            avg_cycle_length,
+            avg_cycle_length,
+            avg_cycle_length,
+            avg_cycle_length,
+        ]).reshape(-1, 1)
+
+    # Fallback to average length if AI model is not available
     if _lstm_model is None:
+        # Basic heuristic: if history exists, use the weighted average leaning towards recent
+        if cycle_history:
+            return float(seq[-1][0] * 0.6 + avg_cycle_length * 0.4)
         return float(avg_cycle_length)
 
-    avg_cycle_length = float(avg_cycle_length)
-
-    seq = np.array([
-        avg_cycle_length - 2,
-        avg_cycle_length - 1,
-        avg_cycle_length,
-        avg_cycle_length + 1,
-        avg_cycle_length + 2,
-    ]).reshape(-1, 1)
+    assert _ts_scaler is not None
+    if np is None:
+        raise ImportError("numpy is not installed.")
 
     seq_scaled = _ts_scaler.transform(seq)
     seq_scaled = seq_scaled.reshape(1, 5, 1)
@@ -153,12 +204,26 @@ def predict_next_cycle_length(avg_cycle_length: float):
 
 # ---------- COMBINED OUTPUT ----------
 def predict_both(data: dict) -> dict:
+    start_time = time.time()
+    
     rf_result = predict_irregularity(data)
-    next_cycle = predict_next_cycle_length(data["avg_cycle_length"])
+    # Pass history to LSTM for better accuracy
+    cycle_history = data.get("history_used", [])
+    next_cycle = predict_next_cycle_length(data["avg_cycle_length"], cycle_history)
+
+    end_time = time.time()
+    logger.info(f"⏱ Prediction completed in {end_time - start_time:.4f}s")
 
     return {
         "prediction_status": rf_result["prediction_status"],
         "chance_of_irregularity": rf_result["chance_of_irregularity"],
         "confidence": rf_result["confidence"],
-        "next_cycle_prediction": round(next_cycle, 2) if next_cycle else None,
+        "next_cycle_prediction": float(round(next_cycle, 2)) if next_cycle else None,  # type: ignore
     }
+
+# ✅ Pre-load models at module import to avoid lag on first request
+try:
+    load_models_once()
+except:
+    pass
+

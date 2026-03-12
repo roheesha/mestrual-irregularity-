@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { API_BASE_URL } from "../config";
 
 function Chatbot() {
   const [open, setOpen] = useState(false);
@@ -21,7 +22,7 @@ function Chatbot() {
 
     try {
       const response = await fetch(
-        "http://127.0.0.1:8000/api/chatbot_response/",
+        `${API_BASE_URL}/chatbot_response/`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

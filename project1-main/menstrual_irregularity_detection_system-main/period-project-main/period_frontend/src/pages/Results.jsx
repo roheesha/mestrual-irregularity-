@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
+import { API_BASE_URL } from "../config";
 
-const API_URL = "http://127.0.0.1:8000/api";
+const API_URL = API_BASE_URL;
 
 // ✅ Cycle status (rule-based, not AI)
 const getCycleStatus = (avgCycleLength, variation) => {
@@ -10,9 +11,18 @@ const getCycleStatus = (avgCycleLength, variation) => {
     return "Insufficient Data";
 
   const inRange = avgCycleLength >= 21 && avgCycleLength <= 35;
-  const stable = (variation ?? 999) <= 2;
+  // Updated threshold to 7 days for clinical regularity
+  const stable = (variation ?? 999) <= 7;
 
   return inRange && stable ? "Regular Cycle" : "Irregular Cycle";
+};
+
+const MEDICAL_DEFINITIONS = {
+  Amenorrhea: "Missed periods for 3 or more months. This can be caused by stress, significant weight changes, or underlying conditions like PCOS.",
+  Polymenorrhea: "Menstrual cycles that occur more frequently than every 21 days.",
+  Oligomenorrhea: "Infrequent periods where the cycle length is longer than 35 days (fewer than 9 periods a year).",
+  Menorrhagia: "Heavy or prolonged menstrual bleeding, typically lasting more than 7 days or requiring very frequent pad/tampon changes.",
+  "Intermenstrual Bleeding": "Bleeding or spotting that occurs between your regular menstrual periods.",
 };
 
 const Results = () => {
@@ -143,12 +153,13 @@ const Results = () => {
      Insights Logic
   =============================== */
   const getInsight = () => {
-    if (cycleStatus === "Regular Cycle" && irregularity_prediction === "Irregular") {
+    // Only show health insights if the AI prediction (Health Status) is Irregular
+    if (irregularity_prediction !== "Irregular") return null;
+
+    if (cycleStatus === "Regular Cycle") {
       return "Your cycle timing is regular, but your reported symptoms (e.g., bleeding or pain) suggest a potential irregularity that the AI has flagged.";
     }
-    if (cycleStatus === "Irregular Cycle" && irregularity_prediction === "Regular") {
-      return "Your cycle timing is currently outside the normal range, although your specific symptoms don't strongly match common clinical irregularity patterns yet.";
-    }
+    // (If both are irregular, the specific 'Type' handles the explanation)
     return null;
   };
 
@@ -169,7 +180,7 @@ const Results = () => {
           <strong>
             Cycle Status
             <span
-              title="Cycle Status is calculated from average cycle length (21–35 days) and cycle variation (≤ 2 days)."
+              title="This is based on your PAST data history. 'Irregular' means your past cycles had high variation or were outside the 21-35 day range."
               className="ml-1 cursor-help text-gray-500"
             >
               ⓘ
@@ -187,12 +198,12 @@ const Results = () => {
           </span>
         </p>
 
-        {/* Health Status */}
+        {/* Health Status (Prediction Status) */}
         <p className="mb-2">
           <strong>
             Health Status
             <span
-              title="Health Status is predicted by the AI model (Random Forest) using symptoms and cycle features."
+              title="AI Prediction: This tells you if your CURRENT symptoms and data match clinical patterns of menstrual health issues."
               className="ml-1 cursor-help text-gray-500"
             >
               ⓘ
@@ -213,7 +224,19 @@ const Results = () => {
         {/* Irregularity Type */}
         {irregularity_prediction === "Irregular" && irregularity_type && (
           <p className="mb-2 text-red-700">
-            <strong>Type of Irregularity:</strong> {irregularity_type}
+            <strong>
+              Type of Irregularity
+              {MEDICAL_DEFINITIONS[irregularity_type] && (
+                <span
+                  title={MEDICAL_DEFINITIONS[irregularity_type]}
+                  className="ml-1 cursor-help text-red-400"
+                >
+                  ⓘ
+                </span>
+              )}
+              :
+            </strong>{" "}
+            {irregularity_type}
           </p>
         )}
 
@@ -227,16 +250,32 @@ const Results = () => {
         {/* Next Cycle */}
         <p className="mb-4">
           <strong>
-            Next Cycle Length
+            Predicted Next Cycle
             <span
-              title="Next cycle length is predicted by the LSTM model based on past cycle history."
+              title="This is an AI estimate for your upcoming cycle. For irregular patterns, we provide an expected range based on your variation history."
               className="ml-1 cursor-help text-gray-500"
             >
               ⓘ
             </span>
             :
           </strong>{" "}
-          {roundedNextCycle === null ? "N/A" : `${roundedNextCycle} days`}
+          {roundedNextCycle === null ? (
+            "N/A"
+          ) : (
+            <span className="font-semibold text-gray-800">
+              {roundedNextCycle} days
+              {cycle_length_variation > 5 && (
+                <div className="mt-1 text-sm text-gray-500 font-normal">
+                  Expected variation: {roundedNextCycle - Math.floor(cycle_length_variation/2)} to {roundedNextCycle + Math.ceil(cycle_length_variation/2)} days 
+                  {cycle_length_variation > 10 && (
+                    <span className="block text-amber-600">
+                      ⚠ High variation detected in your history.
+                    </span>
+                  )}
+                </div>
+              )}
+            </span>
+          )}
         </p>
 
         {error && <p className="text-red-600 text-center my-3">{error}</p>}

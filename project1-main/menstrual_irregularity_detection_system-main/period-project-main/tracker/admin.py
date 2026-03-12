@@ -1,5 +1,5 @@
-from django.contrib import admin
-from .models import Cycle, Symptom
+from django.contrib import admin # type: ignore
+from .models import Cycle, Symptom, PendingUser # type: ignore
 
 
 @admin.register(Cycle)
@@ -28,6 +28,16 @@ class CycleAdmin(admin.ModelAdmin):
         "-created_at",
     )
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        # Hide history-only cycles from the admin list to avoid confusion
+        from django.db.models import Q # type: ignore
+        return qs.exclude(
+            Q(irregularity_prediction__isnull=True) & 
+            Q(irregularity_probability__isnull=True) & 
+            Q(age__isnull=True)
+        )
+
 
 @admin.register(Symptom)
 class SymptomAdmin(admin.ModelAdmin):
@@ -50,3 +60,8 @@ class SymptomAdmin(admin.ModelAdmin):
     ordering = (
         "-created_at",
     )
+@admin.register(PendingUser)
+class PendingUserAdmin(admin.ModelAdmin):
+    list_display = ("username", "email", "verification_token", "expires_at", "created_at")
+    search_fields = ("username", "email", "verification_token")
+    ordering = ("-created_at",)
